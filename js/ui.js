@@ -191,10 +191,11 @@ export function actionSheet({ title, message, actions }) {
 
 // ---------- Kontextmenü (langes Drücken / Plus-Knopf) ----------
 
-export function menu(anchor, items, { lift = false } = {}) {
+export function menu(anchor, items, { lift = false, plain = false } = {}) {
   const layer = $('#layer');
   const r = anchor.getBoundingClientRect();
-  const scrim = h('div', { class: 'scrim blur' });
+  // Kontextmenüs (Gedrückthalten) verschwimmen den Hintergrund, Auswahlmenüs nicht – wie in iOS
+  const scrim = h('div', { class: 'scrim ' + (plain ? 'clear' : 'blur') });
   let ghost = null;
   if (lift) {
     ghost = anchor.cloneNode(true);
@@ -206,10 +207,12 @@ export function menu(anchor, items, { lift = false } = {}) {
   for (const it of items) {
     if (it === '-') { list.append(h('div', { class: 'cm-gap' })); continue; }
     // Aktion direkt im Klick ausführen: iOS öffnet die Dateiauswahl nur aus einer Nutzergeste heraus
+    const pick = it.checked !== undefined;
     list.append(h('button', {
-      class: 'cm-it' + (it.dest ? ' dest' : ''), role: 'menuitem', type: 'button',
+      class: 'cm-it' + (it.dest ? ' dest' : '') + (pick ? ' chk' : ''), type: 'button',
+      role: pick ? 'menuitemradio' : 'menuitem', 'aria-checked': pick ? String(!!it.checked) : null,
       onclick: () => { close(); it.run(); },
-    }, h('span', { text: it.label }), it.icon && icon(it.icon, 20)));
+    }, pick && h('span', { class: 'ck' }, icon('check', 18)), h('span', { class: 'cm-l', text: it.label }), it.icon && icon(it.icon, 20)));
   }
   layer.append(scrim);
   if (ghost) layer.append(ghost);
@@ -238,8 +241,28 @@ export function menu(anchor, items, { lift = false } = {}) {
     scrim.classList.remove('in'); list.classList.remove('in'); ghost && ghost.classList.remove('in');
     setTimeout(() => { scrim.remove(); list.remove(); ghost && ghost.remove(); }, 300);
   }
-  list.querySelector('button')?.focus({ preventScroll: true });
+  (list.querySelector('[aria-checked="true"]') || list.querySelector('button'))?.focus({ preventScroll: true });
   return { close };
+}
+
+/**
+ * Auswahlknopf wie in den iOS-Einstellungen: aktueller Wert in Grau mit ⌃⌄,
+ * Tippen öffnet ein Menü mit Häkchen. Sieht auf jedem Gerät gleich aus.
+ */
+export function popup(options, value, onchange, label) {
+  let cur = value;
+  const text = h('span', { class: 'pop-v' });
+  const btn = h('button', { class: 'pop', type: 'button', 'aria-haspopup': 'menu', 'aria-label': label }, text, icon('updown', 14));
+  const paint = () => { text.textContent = (options.find(([v]) => v === cur) || options[0])[1]; };
+  paint();
+  btn.addEventListener('click', () => {
+    haptic();
+    menu(btn, options.map(([v, t]) => ({
+      label: t, checked: v === cur,
+      run: () => { if (v === cur) return; cur = v; paint(); haptic(); onchange(v); },
+    })), { plain: true });
+  });
+  return btn;
 }
 
 // ---------- Formular-Bausteine ----------

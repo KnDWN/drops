@@ -52,6 +52,9 @@ export const ICONS = {
   radio: '<circle cx="12" cy="12" r="2.2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
   party: '<path d="M4 20 8.5 7.5l8 8z"/><path d="M14 4.5c.6 1.6 0 3-1.5 3.5M19.5 10c-1.6-.6-3 0-3.5 1.5M15.5 2.5v.01M21.5 8.5v.01M19 4.5v.01"/>',
   speaker: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><circle cx="12" cy="14.5" r="3.5"/><circle cx="12" cy="7" r="1.2" class="fill"/>',
+  rewind: '<path d="M11.5 6 4 12l7.5 6z"/><path d="M20.5 6 13 12l7.5 6z"/>',
+  disc: '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.6"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5M5.5 12a6.5 6.5 0 0 0 6.5 6.5"/>',
+  drum: '<ellipse cx="12" cy="11" rx="8" ry="3"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M8 14v5.6M16 14v5.6M4.5 3 11 8.5M19.5 3 13 8.5"/>',
 };
 
-export const PAD_ICONS = ['wave', 'mic', 'horn', 'clap', 'siren', 'laser', 'drop', 'bolt', 'star', 'flame', 'heart', 'crown', 'note', 'bell', 'smile', 'radio', 'party', 'speaker'];
+export const PAD_ICONS = ['wave', 'mic', 'horn', 'party', 'clap', 'siren', 'rewind', 'disc', 'laser', 'drop', 'drum', 'bolt', 'star', 'flame', 'heart', 'crown', 'note', 'bell', 'smile', 'radio', 'speaker'];

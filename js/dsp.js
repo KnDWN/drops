@@ -84,14 +84,16 @@ export function peak(channels) {
 }
 
 /**
- * Lineare Verstärkung, die einen Clip auf target LUFS bringt.
- * Begrenzt auf maxOverDb über 0 dBFS (der Limiter fängt den Rest) und höchstens +24 dB.
+ * Lineare Verstärkung, die einen Clip auf target LUFS bringt – so wie Spotify normalisiert:
+ * Leiser machen geht immer. Lauter machen nur, bis die Spitze bei maxOverDb (Standard −1 dBFS)
+ * ankommt, und höchstens +24 dB. Ein Clip wird nie leiser, nur weil er lauter werden sollte.
  */
-export function normGain(lufs, pk, target, maxOverDb = 3) {
+export function normGain(lufs, pk, target, maxOverDb = -1) {
   if (target == null || !Number.isFinite(lufs) || !(pk > 0)) return 1;
   const g = 10 ** ((target - lufs) / 20);
+  if (g <= 1) return g;
   const cap = 10 ** (maxOverDb / 20) / pk;
-  return Math.min(g, cap, 10 ** (24 / 20));
+  return Math.min(g, Math.max(1, cap), 10 ** (24 / 20));
 }
 
 /** Stille am Anfang und Ende finden. Liefert {a, b} in Sekunden, b = 0 heißt "bis zum Ende". */

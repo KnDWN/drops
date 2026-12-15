@@ -4,22 +4,28 @@ import { Recorder, canRecord } from './recorder.js';
 import { Spotify, redirectUri, parseCode, spotifyError } from './spotify.js';
 import { sounds as db, prefs, persist, persisted } from './store.js';
 import { uid, clamp, autoTrim, peaksOf, fmtSec, fmtClock, fmtBytes, today, toB64, fromB64 } from './dsp.js';
-import { $, h, icon, cssColor, toast, haptic, setHaptics, nativeSwitch, sheet, actionSheet, menu, toggle, slider, segmented, group, row } from './ui.js';
+import { $, h, icon, cssColor, toast, haptic, setHaptics, nativeSwitch, sheet, actionSheet, menu, popup, toggle, slider, segmented, group, row } from './ui.js';
 import { PAD_ICONS } from './icons.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 // iOS-Systemfarben, für weiße Schrift leicht abgedunkelt wo nötig
 const COLORS = ['#FF3B30', '#FF9500', '#F2B600', '#34C759', '#00C7BE', '#30B0C7', '#32ADE6', '#007AFF', '#5856D6', '#AF52DE', '#FF2D55', '#8E8E93'];
 const COLOR_NAMES = ['Rot', 'Orange', 'Gelb', 'Grün', 'Mint', 'Türkis', 'Cyan', 'Blau', 'Indigo', 'Lila', 'Pink', 'Grau'];
-const ICON_NAMES = { wave: 'Wellenform', mic: 'Mikrofon', horn: 'Horn', clap: 'Funkeln', siren: 'Sirene', laser: 'Zielscheibe', drop: 'Drop', bolt: 'Blitz', star: 'Stern', flame: 'Flamme', heart: 'Herz', crown: 'Krone', note: 'Note', bell: 'Glocke', smile: 'Smiley', radio: 'Funk', party: 'Party', speaker: 'Lautsprecher' };
+const ICON_NAMES = { wave: 'Wellenform', mic: 'Mikrofon', horn: 'Horn', clap: 'Funkeln', siren: 'Sirene', laser: 'Zielscheibe', drop: 'Drop', bolt: 'Blitz', star: 'Stern', flame: 'Flamme', heart: 'Herz', crown: 'Krone', note: 'Note', bell: 'Glocke', smile: 'Smiley', radio: 'Funk', party: 'Party', speaker: 'Lautsprecher', rewind: 'Zurückspulen', disc: 'Schallplatte', drum: 'Trommel' };
 
+// Echte Aufnahmen aus sounds/ (alle CC0, Quellen in sounds/QUELLEN.md). a/b: Zuschnitt in Sekunden.
 const BUILTIN = [
-  { synth: 'horn', name: 'Air-Horn', icon: 'horn', color: '#FF3B30' },
-  { synth: 'clap', name: 'Klatschen', icon: 'clap', color: '#FF9500' },
-  { synth: 'siren', name: 'Sirene', icon: 'siren', color: '#007AFF' },
-  { synth: 'laser', name: 'Laser', icon: 'laser', color: '#AF52DE' },
-  { synth: 'drop', name: 'Bass-Drop', icon: 'drop', color: '#5856D6' },
+  { key: 'airhorn', name: 'Air-Horn', icon: 'horn', color: '#FF3B30' },
+  { key: 'applaus', name: 'Applaus', icon: 'party', color: '#FF9500', fade: true },
+  { key: 'sirene', name: 'Sirene', icon: 'siren', color: '#007AFF', b: 3.2 },
+  { key: 'rewind', name: 'Rewind', icon: 'rewind', color: '#34C759' },
+  { key: 'scratch', name: 'Scratch', icon: 'disc', color: '#00C7BE' },
+  { key: 'bassdrop', name: 'Bass-Drop', icon: 'drop', color: '#5856D6' },
+  { key: 'laser', name: 'Laser', icon: 'laser', color: '#AF52DE', b: 0.9 },
+  // Der Beckenschlag am Ende bremst den Abgleich, deshalb etwas mehr Grundlautstärke
+  { key: 'trommelwirbel', name: 'Trommelwirbel', icon: 'drum', color: '#F2B600', b: 7, vol: 1.4 },
+  { key: 'badumtss', name: 'Ba-Dum-Tss', icon: 'smile', color: '#FF2D55', a: 0.2, b: 5 },
 ];
 
 const MODES = [['once', 'Einmal'], ['hold', 'Halten'], ['loop', 'Schleife']];
@@ -28,7 +34,8 @@ const MODE_HELP = {
   hold: 'Spielt, solange dein Finger auf der Kachel liegt.',
   loop: 'Tippen startet die Schleife, nochmal tippen stoppt sie.',
 };
-const TARGETS = [['-14', 'Spotify Normal'], ['-11', 'Spotify Laut'], ['-19', 'Spotify Leise'], ['off', 'Aus']];
+// Spotifys Stufen beim „Lautstärkepegel“ (LUFS), damit Sounds genauso laut sind wie die Musik
+const TARGETS = [['-11', 'Laut'], ['-14', 'Normal'], ['-19', 'Leise'], ['off', 'Aus']];
 
 // ---------- Umgebung ----------
 
@@ -81,11 +88,44 @@ async function saveOrder() {
 
 // ---------- Laden ----------
 
+const builtin = (b, o = {}) => mk({ ...b, kind: 'builtin', ...o });
+
+// Version 1.0 hatte synthetische Sounds. Sie werden durch die echten Aufnahmen ersetzt;
+// eigene Änderungen an Farbe, Symbol, Modus und Lautstärke bleiben erhalten.
+const SYNTH_TO_KEY = { horn: 'airhorn', clap: 'applaus', siren: 'sirene', laser: 'laser', drop: 'bassdrop' };
+const OLD_NAMES = { horn: 'Air-Horn', clap: 'Klatschen', siren: 'Sirene', laser: 'Laser', drop: 'Bass-Drop' };
+
+function fromSynth(s) {
+  const b = BUILTIN.find((x) => x.key === SYNTH_TO_KEY[s.synth]);
+  if (!b) return null;
+  const n = { ...s, kind: 'builtin', key: b.key, a: b.a || 0, b: b.b || 0, fade: b.fade || s.fade };
+  if (s.name === OLD_NAMES[s.synth]) n.name = b.name;
+  if (s.synth === 'clap' && s.icon === 'clap') n.icon = b.icon;
+  delete n.synth; delete n.lufs; delete n.peak; delete n.dur;
+  return n;
+}
+
+async function migrate() {
+  if (prefs.get('builtins', 1) >= 2) return;
+  if (S.list.some((s) => s.kind === 'synth')) {
+    S.list = S.list.map((s) => (s.kind === 'synth' ? fromSynth(s) : s)).filter(Boolean);
+    // Die neuen Aufnahmen dazulegen, die es in Version 1.0 noch nicht gab
+    const have = new Set(S.list.filter((s) => s.kind === 'builtin').map((s) => s.key));
+    for (const b of BUILTIN) if (!have.has(b.key)) S.list.push(builtin(b, { order: S.list.length }));
+    await saveOrder();
+  }
+  prefs.set('builtins', 2);
+}
+
 async function load() {
   try { S.list = await db.all(); } catch { S.list = []; S.storage = false; }
+  S.list.sort((a, b) => a.order - b.order);
   if (!S.list.length && !prefs.get('seeded', false)) {
-    S.list = BUILTIN.map((b, i) => mk({ ...b, kind: 'synth', order: i }));
+    S.list = BUILTIN.map((b, i) => builtin(b, { order: i }));
     if (S.storage) { await db.putMany(S.list).catch(() => {}); prefs.set('seeded', true); }
+    prefs.set('builtins', 2);
+  } else {
+    await migrate();
   }
   S.list.sort((a, b) => a.order - b.order);
   renderPads();
@@ -311,7 +351,7 @@ function tileMenu(s, el) {
   menu(el, [
     { label: 'Bearbeiten', icon: 'edit', run: () => openEditor(s) },
     { label: 'Duplizieren', icon: 'copy', run: () => duplicate(s) },
-    s.kind !== 'synth' && { label: 'Teilen', icon: 'share', run: () => shareSound(s) },
+    s.data && { label: 'Teilen', icon: 'share', run: () => shareSound(s) },
     '-',
     { label: 'Löschen', icon: 'trash', dest: true, run: () => confirmDelete(s) },
   ].filter(Boolean), { lift: true });
@@ -321,7 +361,7 @@ function addMenu(anchor) {
   menu(anchor, [
     rec && { label: 'Aufnehmen', icon: 'mic', run: () => switchTab('rec') },
     { label: 'Datei importieren', icon: 'folder', run: () => $('#fileIn').click() },
-    { label: 'Eingebaute Sounds', icon: 'sparkle', run: restoreBuiltins },
+    { label: 'Party-Sounds', icon: 'sparkle', run: restoreBuiltins },
   ].filter(Boolean));
 }
 
@@ -380,9 +420,9 @@ function shareSound(s) {
 }
 
 async function restoreBuiltins() {
-  const have = new Set(S.list.filter((s) => s.kind === 'synth').map((s) => s.synth));
-  const add = BUILTIN.filter((b) => !have.has(b.synth)).map((b) => mk({ ...b, kind: 'synth' }));
-  if (!add.length) { toast('Alle eingebauten Sounds sind schon da.'); return; }
+  const have = new Set(S.list.filter((s) => s.kind === 'builtin').map((s) => s.key));
+  const add = BUILTIN.filter((b) => !have.has(b.key)).map((b) => builtin(b));
+  if (!add.length) { toast('Alle Party-Sounds sind schon da.'); return; }
   S.list.push(...add);
   await saveOrder();
   renderPads();
@@ -598,10 +638,9 @@ async function openEditor(orig, { isNew = false } = {}) {
   // Lautstärke
   const volVal = h('span', { class: 'dt', text: Math.round(d.vol * 100) + ' %' });
   const vol = slider({ min: 0, max: 150, value: Math.round(d.vol * 100), label: 'Lautstärke', oninput: (v) => { d.vol = v / 100; volVal.textContent = v + ' %'; } });
-  const lufsText = Number.isFinite(d.lufs) ? `Gemessen: ${d.lufs.toFixed(1).replace('.', ',').replace('-', '−')} LUFS.` : '';
   const volFoot = set.target == null
-    ? 'Der Lautstärke-Abgleich ist in den Einstellungen aus. ' + lufsText
-    : `Wird automatisch auf ${String(set.target).replace('-', '−')} LUFS gebracht, so laut wie Spotify. 100 % heißt: genau so laut. ${lufsText}`;
+    ? '100 % ist die Originallautstärke der Datei. Den automatischen Abgleich schaltest du in den Einstellungen ein.'
+    : 'Drops passt den Sound automatisch an deine Musik an: 100 % ist genauso laut wie der Song. Mehr geht, ein Begrenzer verhindert Übersteuern.';
 
   // Spotify
   const tv = toggle(d.talkover, (v) => { d.talkover = v; }, 'Spotify pausieren');
@@ -826,72 +865,40 @@ function spotifyRows() {
       h('button', { class: 'row dest', type: 'button', text: 'Verbindung trennen', onclick: () => { sp.logout(); renderSettings(); renderAcc(); } }),
     ], 'Drops zeigt den laufenden Titel und kann die Musik für Durchsagen pausieren. Die Lautstärke von Spotify auf dem iPhone lässt sich von außen nicht regeln.');
   }
-  const cid = h('input', {
-    type: 'text', class: 'tf', value: sp.clientId, placeholder: 'Client-ID einfügen', 'aria-label': 'Client-ID',
-    autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
-    oninput: (e) => sp.setClient(e.target.value),
-  });
-  const uri = redirectUri();
-  const rows = [
-    h('div', { class: 'row tfrow' }, h('span', { class: 'lbl', text: 'Client-ID' }), cid),
-    h('div', { class: 'row uri' },
-      h('span', { class: 'tx' }, h('span', { class: 'lbl', text: 'Redirect-URI' }), h('span', { class: 'mono', text: uri })),
-      h('button', { class: 'mini', type: 'button', text: 'Kopieren', onclick: () => copy(uri) })),
-    h('button', {
-      class: 'row tintx', type: 'button', text: 'Mit Spotify verbinden',
-      onclick: () => {
-        if (!sp.clientId) { toast('Füge zuerst die Client-ID ein.'); cid.focus(); return; }
-        if (!/^[0-9a-f]{32}$/i.test(sp.clientId)) { toast('Die Client-ID hat 32 Zeichen aus 0–9 und a–f. Bitte prüfen.'); return; }
-        sp.login().catch(() => toast('Anmeldung konnte nicht starten.'));
-      },
-    }),
-  ];
-  if (sp.pending) {
-    const code = h('input', { type: 'text', class: 'tf', placeholder: 'Code oder Link einfügen', 'aria-label': 'Code von Spotify', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-    rows.push(
-      h('div', { class: 'row tfrow' }, h('span', { class: 'lbl', text: 'Code' }), code),
-      h('button', {
-        class: 'row tintx', type: 'button', text: 'Code bestätigen',
-        onclick: async () => {
-          const c = parseCode(code.value);
-          if (!c) { toast('Das sieht nicht nach einem Spotify-Code aus.'); return; }
-          try { await sp.exchange(c); toast('Mit Spotify verbunden'); sp.startPolling(); renderSettings(); renderAcc(); }
-          catch (e) { toast(String(e.message || e)); }
-        },
-      }),
-    );
-  }
-  return group('Spotify', rows, h('span', null,
-    'Optional: Titelanzeige und Pause bei Durchsagen. Braucht Spotify Premium und eine kostenlose Spotify-Developer-App. ',
-    h('button', { class: 'link', type: 'button', text: 'Anleitung', onclick: spotifyHelp })));
+  return group('Spotify', [
+    row({ icon: 'note', color: '#34C759', title: 'Spotify verbinden', detail: sp.pending ? 'Code fehlt' : 'Optional', onclick: spotifySetup, chevron: true }),
+  ], 'Zeigt den laufenden Song über den Tabs und pausiert die Musik bei Durchsagen. Für Sounds über der Musik brauchst du das nicht.');
 }
 
 function renderSettings() {
   const root = $('#setBody');
-  const sel = h('select', {
-    class: 'sel', 'aria-label': 'Lautstärke-Abgleich',
-    onchange: (e) => {
-      set.target = e.target.value === 'off' ? null : Number(e.target.value);
-      eng.target = set.target;
-      saveSet();
-    },
-  }, TARGETS.map(([v, t]) => h('option', { value: v, text: t, selected: String(set.target ?? 'off') === v })));
+  const level = popup(TARGETS, String(set.target ?? 'off'), (v) => {
+    set.target = v === 'off' ? null : Number(v);
+    eng.target = set.target;
+    saveSet();
+  }, 'Lautstärke wie Spotify');
 
   const bytes = S.list.reduce((n, s) => n + (s.data ? s.data.byteLength : 0), 0);
   const storeRow = row({ icon: 'disk', color: '#8E8E93', title: 'Speicher', detail: S.storage ? '…' : 'Nicht verfügbar' });
   if (S.storage) persisted().then((p) => { storeRow.querySelector('.dt').textContent = p ? 'Dauerhaft' : 'Normal'; });
 
   root.replaceChildren(...[
-    spotifyRows(),
-    group('Wiedergabe', [
-      row({ icon: 'speakerHigh', color: '#FF2D55', title: 'Abgleich', right: h('span', { class: 'selwrap' }, sel, icon('updown', 14, 'dim')) }),
+    group('Lautstärke', [
+      row({ icon: 'speakerHigh', color: '#FF2D55', title: 'Wie Spotify', right: level }),
       h('div', { class: 'row slrow' }, icon('speakerLow', 18, 'dim'),
-        slider({ min: 0, max: 150, value: Math.round(set.vol * 100), label: 'Gesamtlautstärke', oninput: (v) => { set.vol = v / 100; eng.setVolume(set.vol); saveSet(); } }),
+        slider({ min: 0, max: 150, value: Math.round(set.vol * 100), label: 'Lautstärke aller Sounds', oninput: (v) => { set.vol = v / 100; eng.setVolume(set.vol); saveSet(); } }),
         icon('speakerHigh', 18, 'dim')),
-      row({ icon: 'copy', color: '#5856D6', title: 'Sounds überlagern', right: toggle(set.poly, (v) => { set.poly = v; eng.poly = v; saveSet(); }, 'Sounds überlagern') }),
-      row({ icon: 'bolt', color: '#FF9500', title: 'Schon beim Berühren', right: toggle(set.instant, (v) => { set.instant = v; saveSet(); }, 'Schon beim Berühren auslösen') }),
+    ], 'Drops macht jeden Sound so laut wie deine Musik. Wähl dieselbe Stufe wie in Spotify beim „Lautstärkepegel“, meist „Normal“. Der Regler gilt für alle Sounds.'),
+    group('Abspielen', [
+      row({ icon: 'copy', color: '#5856D6', title: 'Mehrere gleichzeitig', right: toggle(set.poly, (v) => { set.poly = v; eng.poly = v; saveSet(); }, 'Mehrere Sounds gleichzeitig') }),
+    ], 'Aus: Ein neuer Sound stoppt den vorherigen.'),
+    group(null, [
+      row({ icon: 'bolt', color: '#FF9500', title: 'Sofort beim Berühren', right: toggle(set.instant, (v) => { set.instant = v; saveSet(); }, 'Sofort beim Berühren auslösen') }),
+    ], 'Ohne jede Verzögerung. Beim Scrollen über die Kacheln kann dann aber ein Sound losgehen.'),
+    group(null, [
       row({ icon: 'moon', color: '#5E5CE6', title: 'Auch im Stummmodus', right: toggle(set.silent, (v) => { set.silent = v; applySettings(); saveSet(); }, 'Auch im Stummmodus abspielen') }),
-    ], 'Der Abgleich bringt jeden Sound auf die Lautheit von Spotify, je nach deiner Spotify-Einstellung „Lautstärkepegel“: Normal −14, Laut −11, Leise −19 LUFS. „Schon beim Berühren“ löst ohne Verzögerung aus, beim Scrollen über die Kacheln kann dann aber ein Sound starten. „Auch im Stummmodus“ spielt trotz Stummschalter, stoppt dafür aber Spotify.'),
+    ], 'Spielt trotz Stummschalter, stoppt dafür aber Spotify. Nur einschalten, wenn keine Musik läuft.'),
+    spotifyRows(),
     nativeSwitch && group('Bedienung', [
       row({ icon: 'hand', color: '#FF3B30', title: 'Haptisches Feedback', right: toggle(set.haptics, (v) => { set.haptics = v; setHaptics(v); saveSet(); haptic(); }, 'Haptisches Feedback') }),
     ]),
@@ -904,6 +911,7 @@ function renderSettings() {
     group('Hilfe', [
       row({ icon: 'phone', color: '#007AFF', title: 'Zum Home-Bildschirm', onclick: installHelp, chevron: true }),
       row({ icon: 'speakerLow', color: '#FF2D55', title: 'Kein Ton?', onclick: soundHelp, chevron: true }),
+      row({ icon: 'note', color: '#FF9500', title: 'Sound-Quellen', detail: 'Freesound, CC0', href: 'https://github.com/KnDWN/drops/blob/main/sounds/QUELLEN.md', chevron: true }),
       row({ icon: 'info', color: '#8E8E93', title: 'Über Drops', detail: 'Version ' + VERSION }),
     ]),
     group(null, [h('button', { class: 'row dest', type: 'button', text: 'Alle Sounds löschen', onclick: resetAll })]),
@@ -936,12 +944,17 @@ function sanitize(o) {
     vol: clamp(num(o.vol, 1), 0, 1.5),
     fade: !!o.fade, talkover: !!o.talkover,
     a: Math.max(0, num(o.a, 0)), b: Math.max(0, num(o.b, 0)),
-    kind: ['file', 'rec', 'synth'].includes(o.kind) ? o.kind : 'file',
+    kind: ['file', 'rec', 'builtin', 'synth'].includes(o.kind) ? o.kind : 'file',
     created: num(o.created, Date.now()),
   });
   if (s.kind === 'synth') {
-    if (!BUILTIN.some((b) => b.synth === o.synth)) return null;
-    s.synth = o.synth;
+    // Backup aus Version 1.0: synthetischen Sound gegen die echte Aufnahme tauschen
+    if (!SYNTH_TO_KEY[o.synth]) return null;
+    return fromSynth({ ...s, synth: o.synth });
+  }
+  if (s.kind === 'builtin') {
+    if (!BUILTIN.some((b) => b.key === o.key)) return null;
+    s.key = o.key;
   } else {
     if (typeof o.data !== 'string') return null;
     s.data = fromB64(o.data);
@@ -1040,30 +1053,57 @@ function soundHelp() {
   });
 }
 
-function spotifyHelp() {
+/** Spotify einrichten: Anleitung und Eingabefelder auf einer Seite, Schritt für Schritt. */
+function spotifySetup() {
   const uri = redirectUri();
-  sheet({
-    title: 'Spotify verbinden',
-    body: h('div', { class: 'help' },
-      h('p', { class: 'lead', text: 'Einmalig, dauert etwa fünf Minuten. Danach zeigt Drops den laufenden Titel und kann die Musik für Durchsagen pausieren.' }),
-      h('ol', { class: 'steps' },
-        step(1, h('span', null, 'Öffne ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener', text: 'developer.spotify.com/dashboard' }), ' und melde dich mit deinem Spotify-Konto an.')),
-        step(2, 'Tippe auf „Create app“. Name: Drops. Beschreibung: beliebig.'),
-        step(3, h('span', null, 'Bei „Redirect URIs“ genau diese Adresse eintragen: ', h('span', { class: 'mono', text: uri }), ' ', h('button', { class: 'mini', type: 'button', text: 'Kopieren', onclick: () => copy(uri) }))),
-        step(4, 'Bei „Which API/SDKs“ „Web API“ ankreuzen, den Bedingungen zustimmen, speichern.'),
-        step(5, 'In der App unter „Settings“ die Client ID kopieren und hier einfügen. Dann „Mit Spotify verbinden“.'),
-      ),
-      h('p', { class: 'note', text: 'Seit Februar 2026 verlangt Spotify für solche Entwickler-Apps ein Premium-Konto, und höchstens fünf Personen dürfen sie nutzen. Lehnt Spotify ab, trag dein Konto in der App unter „User Management“ ein.' }),
-      h('p', { class: 'note', text: 'Landet die Anmeldung in Safari statt in Drops, zeigt Safari dir einen Code. Kopier ihn und füg ihn hier in den Einstellungen bei „Code“ ein.' }),
-    ),
+  const cid = h('input', {
+    type: 'text', class: 'tf', value: sp.clientId, placeholder: '32 Zeichen', 'aria-label': 'Client ID',
+    autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+    oninput: (e) => sp.setClient(e.target.value.trim()),
   });
+  const connect = () => {
+    if (!sp.clientId) { toast('Füge zuerst die Client ID ein.'); cid.focus(); return; }
+    if (!/^[0-9a-f]{32}$/i.test(sp.clientId)) { toast('Die Client ID hat 32 Zeichen aus 0–9 und a–f. Bitte prüfen.'); cid.focus(); return; }
+    sp.login().catch(() => toast('Anmeldung konnte nicht starten.'));
+  };
+  const parts = [
+    h('p', { class: 'lead', text: 'Einmalig, etwa fünf Minuten. Du brauchst Spotify Premium.' }),
+    h('ol', { class: 'steps' },
+      step(1, h('span', null, 'Öffne das ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener', text: 'Spotify Developer Dashboard' }), ' und melde dich mit deinem Spotify-Konto an.')),
+      step(2, 'Tippe auf „Create app“. Name: Drops, Beschreibung: beliebig.'),
+      step(3, h('span', null, 'Bei „Redirect URIs“ diese Adresse eintragen: ', h('span', { class: 'mono', text: uri }), ' ', h('button', { class: 'mini', type: 'button', text: 'Kopieren', onclick: () => copy(uri) }))),
+      step(4, '„Web API“ ankreuzen, zustimmen, speichern. Dann unter „Settings“ die Client ID kopieren.'),
+      step(5, 'Client ID unten einfügen und verbinden.'),
+    ),
+    group(null, [
+      h('div', { class: 'row tfrow' }, h('span', { class: 'lbl', text: 'Client ID' }), cid),
+      h('button', { class: 'row tintx', type: 'button', text: 'Mit Spotify verbinden', onclick: connect }),
+    ]),
+  ];
+  if (sp.pending) {
+    const code = h('input', { type: 'text', class: 'tf', placeholder: 'Code oder Link', 'aria-label': 'Code von Spotify', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    parts.push(group('Code aus Safari', [
+      h('div', { class: 'row tfrow' }, h('span', { class: 'lbl', text: 'Code' }), code),
+      h('button', {
+        class: 'row tintx', type: 'button', text: 'Code bestätigen',
+        onclick: async () => {
+          const c = parseCode(code.value);
+          if (!c) { toast('Das sieht nicht nach einem Spotify-Code aus.'); return; }
+          try { await sp.exchange(c); toast('Mit Spotify verbunden'); sp.startPolling(); sh.close(); renderSettings(); renderAcc(); }
+          catch (e) { toast(String(e.message || e)); }
+        },
+      }),
+    ], 'Nur nötig, wenn die Anmeldung in Safari statt in Drops gelandet ist. Safari zeigt dir dann den Code.'));
+  }
+  parts.push(h('p', { class: 'note', text: 'Lehnt Spotify ab, trag dein Konto in der Developer-App unter „User Management“ ein. Spotify erlaubt dort höchstens fünf Personen.' }));
+  const sh = sheet({ title: 'Spotify verbinden', body: h('div', { class: 'help' }, ...parts) });
 }
 
 function codeHandoff(code) {
   sheet({
     title: 'Fast geschafft',
     body: h('div', { class: 'help' },
-      h('p', { class: 'lead', text: 'Die Spotify-Anmeldung ist hier in Safari gelandet statt in der Drops-App. Kopiere den Code, öffne Drops vom Home-Bildschirm und füge ihn unter Einstellungen › Spotify › Code ein.' }),
+      h('p', { class: 'lead', text: 'Die Spotify-Anmeldung ist hier in Safari gelandet statt in der Drops-App. Kopiere den Code, öffne Drops vom Home-Bildschirm und füge ihn unter Einstellungen › Spotify verbinden › Code ein.' }),
       h('div', { class: 'codebox' }, h('span', { class: 'mono', text: code })),
       h('button', { class: 'bigbtn', type: 'button', text: 'Code kopieren', onclick: () => copy(code) }),
       h('p', { class: 'note', text: 'Der Code gilt etwa zehn Minuten.' }),

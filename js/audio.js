@@ -24,11 +24,21 @@ export class Engine {
       const c = new AC({ latencyHint: 'interactive' });
       this.out = c.createGain();
       this.out.gain.value = this.vol;
-      // Limiter am Ende: mehrere Pads gleichzeitig übersteuern nicht
+      // Am Ende zwei Stufen gegen Übersteuern:
+      // 1. Kompressor als Begrenzer, fängt mehrere Pads gleichzeitig ab
       const l = c.createDynamicsCompressor();
-      l.threshold.value = -2; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0.002; l.release.value = 0.12;
+      l.threshold.value = -3; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0; l.release.value = 0.12;
+      // 2. Weiche Obergrenze: Der Kompressor reagiert auf schnelle Spitzen (Klatschen) zu spät.
+      //    Bis −2 dBFS bleibt das Signal unverändert, darüber wird es sanft gerundet und erreicht nie 0 dBFS.
+      const pre = c.createGain();
+      pre.gain.value = 0.5; // Kurve deckt so Eingänge bis ±2 ab
+      const clip = c.createWaveShaper();
+      clip.curve = softClipCurve();
+      clip.oversample = '2x';
       this.out.connect(l);
-      l.connect(c.destination);
+      l.connect(pre);
+      pre.connect(clip);
+      clip.connect(c.destination);
       this.ctx = c;
     }
     return this.ctx;
@@ -59,7 +69,7 @@ export class Engine {
 
   async buffer(s) {
     if (this.buf.has(s.id)) return this.buf.get(s.id);
-    const b = s.kind === 'synth' ? await synth(s.synth) : await this.decode(s.data);
+    const b = await this.decode(s.kind === 'builtin' ? await fetchBuiltin(s.key) : s.data);
     this.buf.set(s.id, b);
     return b;
   }
@@ -75,6 +85,7 @@ export class Engine {
   gainOf(s) {
     const v = s.vol ?? 1;
     if (this.target == null || s.lufs == null) return v;
+    // Wie Spotify: anheben nur so weit, dass die Spitzen unter −1 dBFS bleiben
     return normGain(s.lufs, s.peak, this.target) * v;
   }
 
@@ -152,121 +163,28 @@ export class Engine {
   emit(id, on) { this.listeners.forEach((f) => f(id, on)); }
 }
 
-// ---------- Eingebaute Sounds, live erzeugt (keine fremden Dateien, keine Lizenzfragen) ----------
-
-const SR = 44100;
-
-function noiseSrc(c, sec) {
-  const b = c.createBuffer(1, Math.ceil(sec * c.sampleRate), c.sampleRate);
-  const d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const s = c.createBufferSource();
-  s.buffer = b;
-  return s;
+/**
+ * Kennlinie für die weiche Obergrenze. Der Eingang ist vorher halbiert,
+ * also steht x für den echten Pegel 2x. Bis 0,8 (−2 dBFS) linear,
+ * darüber sanft gegen 0,99 – nie hartes Clipping.
+ */
+export function softClipCurve(n = 4096) {
+  const curve = new Float32Array(n);
+  const knee = 0.8, room = 0.19;
+  for (let i = 0; i < n; i++) {
+    const u = ((i / (n - 1)) * 2 - 1) * 2;
+    const a = Math.abs(u);
+    const y = a <= knee ? a : knee + room * Math.tanh((a - knee) / room);
+    curve[i] = Math.sign(u) * y;
+  }
+  return curve;
 }
 
-function shaper(c, amount) {
-  const ws = c.createWaveShaper();
-  const n = 1024, curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; curve[i] = Math.tanh(x * amount) / Math.tanh(amount); }
-  ws.curve = curve;
-  return ws;
-}
+// ---------- Eingebaute Sounds: echte Aufnahmen (CC0, Quellen in sounds/QUELLEN.md) ----------
 
-const RECIPES = {
-  // Air-Horn: drei Stöße, kurz-kurz-lang, verzerrte Sägezähne mit leichtem Pitch-Anstieg
-  horn: { dur: 1.75, build(c, out) {
-    const bp = c.createBiquadFilter(); bp.type = 'lowpass'; bp.frequency.value = 3200; bp.Q.value = 0.8;
-    const ws = shaper(c, 2.2);
-    ws.connect(bp); bp.connect(out);
-    [[0, 0.17], [0.24, 0.17], [0.48, 1.2]].forEach(([t, l]) => {
-      [[392, 0.22], [394.5, 0.22], [588, 0.12], [784, 0.06]].forEach(([f, v]) => {
-        const o = c.createOscillator(), g = c.createGain();
-        o.type = 'sawtooth';
-        o.frequency.setValueAtTime(f * 0.86, t);
-        o.frequency.exponentialRampToValueAtTime(f, t + 0.06);
-        o.connect(g); g.connect(ws);
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(v, t + 0.015);
-        g.gain.setValueAtTime(v, t + l - 0.04);
-        g.gain.linearRampToValueAtTime(0, t + l);
-        o.start(t); o.stop(t + l + 0.01);
-      });
-    });
-  } },
-  // Klatschen: vier sehr kurze Rauschstöße + Hall-Schwanz, bandpassgefiltert
-  clap: { dur: 0.7, build(c, out) {
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1250; bp.Q.value = 0.7;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
-    bp.connect(hp); hp.connect(out);
-    [0, 0.011, 0.022, 0.034].forEach((t, i) => {
-      const n = noiseSrc(c, 0.5), g = c.createGain();
-      n.connect(g); g.connect(bp);
-      const l = i < 3 ? 0.01 : 0.32, v = i < 3 ? 1.4 : 1.8;
-      g.gain.setValueAtTime(v, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + l);
-      n.start(t); n.stop(t + l + 0.02);
-    });
-  } },
-  // Sirene: auf- und absteigender Rechteckton mit Vibrato
-  siren: { dur: 2.4, build(c, out) {
-    const o = c.createOscillator(), lfo = c.createOscillator(), lg = c.createGain(), g = c.createGain();
-    o.type = 'square';
-    o.frequency.setValueAtTime(520, 0);
-    o.frequency.linearRampToValueAtTime(1150, 1.1);
-    o.frequency.linearRampToValueAtTime(560, 2.3);
-    lfo.frequency.value = 6.5; lg.gain.value = 38;
-    lfo.connect(lg); lg.connect(o.frequency);
-    const lp = c.createBiquadFilter(); lp.frequency.value = 2600;
-    o.connect(lp); lp.connect(g); g.connect(out);
-    g.gain.setValueAtTime(0, 0);
-    g.gain.linearRampToValueAtTime(0.25, 0.08);
-    g.gain.setValueAtTime(0.25, 2.2);
-    g.gain.linearRampToValueAtTime(0, 2.4);
-    o.start(0); lfo.start(0);
-  } },
-  // Laser: drei schnelle, fallende "Pew"
-  laser: { dur: 0.75, build(c, out) {
-    [0, 0.18, 0.36].forEach((t) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(2100, t);
-      o.frequency.exponentialRampToValueAtTime(140, t + 0.22);
-      const lp = c.createBiquadFilter(); lp.frequency.value = 4200;
-      o.connect(lp); lp.connect(g); g.connect(out);
-      g.gain.setValueAtTime(0.3, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-      o.start(t); o.stop(t + 0.25);
-    });
-  } },
-  // Bass-Drop: fallender Sinus mit Sättigung, darunter ein Rauschstoß
-  drop: { dur: 1.9, build(c, out) {
-    const o = c.createOscillator(), g = c.createGain(), ws = shaper(c, 2.6);
-    o.type = 'sine';
-    o.frequency.setValueAtTime(150, 0);
-    o.frequency.exponentialRampToValueAtTime(34, 1.5);
-    o.connect(g); g.connect(ws); ws.connect(out);
-    g.gain.setValueAtTime(0, 0);
-    g.gain.linearRampToValueAtTime(0.9, 0.02);
-    g.gain.setValueAtTime(0.9, 1.2);
-    g.gain.linearRampToValueAtTime(0, 1.85);
-    o.start(0); o.stop(1.9);
-    const n = noiseSrc(c, 0.3), ng = c.createGain(), lp = c.createBiquadFilter();
-    lp.frequency.value = 900;
-    n.connect(lp); lp.connect(ng); ng.connect(out);
-    ng.gain.setValueAtTime(0.5, 0);
-    ng.gain.exponentialRampToValueAtTime(0.001, 0.25);
-    n.start(0);
-  } },
-};
-
-export const SYNTHS = Object.keys(RECIPES);
-
-export function synth(kind) {
-  const r = RECIPES[kind] || RECIPES.clap;
-  const c = new OfflineAudioContext(1, Math.ceil(SR * r.dur), SR);
-  const out = c.createGain();
-  out.connect(c.destination);
-  r.build(c, out);
-  return c.startRendering();
+/** Lädt einen eingebauten Sound aus dem Ordner sounds/ (offline aus dem Cache). */
+export async function fetchBuiltin(key) {
+  const res = await fetch(new URL(`../sounds/${encodeURIComponent(key)}.mp3`, import.meta.url));
+  if (!res.ok) throw new Error('Sound nicht gefunden: ' + key);
+  return res.arrayBuffer();
 }
