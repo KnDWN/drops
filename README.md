@@ -69,7 +69,8 @@ node --test tests/dsp.test.mjs
 | `index.html` | Gerüst der drei Bereiche Pads, Aufnehmen und Einstellungen |
 | `css/app.css` | iOS-Design: Systemfarben, Glas, Listen, Sheets, Hell und Dunkel |
 | `js/app.js` | Bedienung, Editor, Aufnahme-Bildschirm, Einstellungen, Backup |
-| `js/audio.js` | Abspielen über Web Audio im iOS-Modus „ambient“, Limiter, eingebaute Sounds |
+| `js/audio.js` | Abspielen über Web Audio im iOS-Modus „ambient“, Begrenzer und weiche Obergrenze |
+| `sounds/` | 9 Party-Sounds als echte Aufnahmen (CC0 von Freesound, Quellen in `sounds/QUELLEN.md`) |
 | `js/dsp.js` | Lautheitsmessung, Kürzen, Wellenform, Formate (ohne DOM, getestet) |
 | `js/recorder.js` | Mikrofonaufnahme |
 | `js/spotify.js` | Spotify-Anmeldung (PKCE) und Steuerung |

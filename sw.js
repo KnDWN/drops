@@ -1,6 +1,8 @@
 // Service Worker: hält die App offline verfügbar. Bei jeder Veröffentlichung VERSION erhöhen.
-const VERSION = 'drops-1.0.0';
+const VERSION = 'drops-1.1.0';
+const SOUNDS = ['airhorn', 'applaus', 'sirene', 'rewind', 'scratch', 'bassdrop', 'laser', 'trommelwirbel', 'badumtss'];
 const ASSETS = [
+  ...SOUNDS.map((s) => `./sounds/${s}.mp3`),
   './',
   './index.html',
   './manifest.webmanifest',
