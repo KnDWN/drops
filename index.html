@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drops</title>
+<meta name="claude:search" content="Drops ist ein Soundboard im iPhone-Stil, das eigene Sounds und Sprachaufnahmen über laufender Spotify-Musik abspielt. Man nimmt die eigene Stimme auf, kürzt sie an der Wellenform und tippt bunte Kacheln wie DJ-Effekte an. Mit Lautstärke-Abgleich, Bearbeiten-Modus, Backup und optionaler Spotify-Anzeige. Ähnlich einem Sampler, DJ-Pad oder der Kurzbefehle-App.">
+<meta name="description" content="Eigene Sounds und Sprachaufnahmen über laufender Spotify-Musik abspielen.">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Drops">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="view">
+  <header class="nav">
+    <div class="nav-l"></div>
+    <div class="nav-t" id="navT">Drops</div>
+    <div class="nav-r" id="navR"></div>
+  </header>
+
+  <section class="screen" data-tab="pads" aria-label="Pads">
+    <h1 class="lt">Drops</h1>
+    <div class="grid" id="grid"></div>
+    <div class="empty" id="empty" hidden>
+      <div class="empty-ic"><span data-icon="wave" data-size="48"></span></div>
+      <h2>Keine Sounds</h2>
+      <p>Nimm deine Stimme auf oder importiere eine Audiodatei. Danach liegt sie hier als Kachel.</p>
+      <div class="empty-acts">
+        <button class="pbtn tint" id="emptyRec" type="button">Aufnehmen</button>
+        <button class="pbtn glass" id="emptyImp" type="button">Importieren</button>
+      </div>
+      <button class="linkbtn" id="emptyBuiltin" type="button">Eingebaute Sounds hinzufügen</button>
+    </div>
+    <p class="foot" id="padsFoot"></p>
+  </section>
+
+  <section class="screen" data-tab="rec" aria-label="Aufnehmen" hidden>
+    <h1 class="lt">Aufnehmen</h1>
+    <div class="rec" id="recBox">
+      <div class="rec-wave"><canvas id="recCv"></canvas><span class="rec-line"></span></div>
+      <div class="rec-time" id="recTime" aria-live="off">0:00,0</div>
+      <p class="rec-hint" id="recHint"></p>
+      <button class="recbtn" id="recBtn" type="button" aria-label="Aufnahme starten"><span></span></button>
+      <button class="pbtn glass" id="recImport" type="button">Datei importieren</button>
+    </div>
+  </section>
+
+  <section class="screen" data-tab="set" aria-label="Einstellungen" hidden>
+    <h1 class="lt">Einstellungen</h1>
+    <div id="setBody"></div>
+  </section>
+
+  <div class="dock">
+    <button class="stopall glass" id="stopAll" type="button" hidden><span data-icon="stop" data-size="16"></span>Alle stoppen</button>
+    <div class="acc glass" id="acc" hidden></div>
+    <nav class="tabbar glass" role="tablist" aria-label="Bereiche">
+      <button class="tab" role="tab" data-tab="pads" aria-selected="true" type="button"><span data-icon="grid"></span><span>Pads</span></button>
+      <button class="tab" role="tab" data-tab="rec" aria-selected="false" type="button"><span data-icon="mic"></span><span>Aufnehmen</span></button>
+      <button class="tab" role="tab" data-tab="set" aria-selected="false" type="button"><span data-icon="gear"></span><span>Einstellungen</span></button>
+    </nav>
+  </div>
+</div>
+
+<div id="layer"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="fileIn" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf,.aif,.aiff,.flac,.ogg,.opus" multiple hidden>
+<input type="file" id="backupIn" accept="application/json,.json" hidden>
+<noscript><p style="padding:24px">Drops braucht JavaScript.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

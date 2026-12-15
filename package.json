@@ -1,0 +1,11 @@
+{
+  "name": "drops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Soundboard im iOS-Stil: eigene Sounds über laufender Spotify-Musik abspielen.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/dsp.test.mjs",
+    "start": "python -m http.server 8793"
+  }
+}
