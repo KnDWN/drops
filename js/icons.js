@@ -1,0 +1,57 @@
+// Symbole als Inline-SVG (24er Raster, abgerundete Linien). Teile nach Feather Icons (MIT-Lizenz).
+// SF Symbols dürfen außerhalb von Apple-Plattformen nicht verwendet werden, daher eigene Zeichnungen.
+
+export const ICONS = {
+  // Oberfläche
+  grid: '<rect x="3" y="3" width="8" height="8" rx="2.4"/><rect x="13" y="3" width="8" height="8" rx="2.4"/><rect x="3" y="13" width="8" height="8" rx="2.4"/><rect x="13" y="13" width="8" height="8" rx="2.4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  more: '<circle cx="5" cy="12" r="1.6" class="fill"/><circle cx="12" cy="12" r="1.6" class="fill"/><circle cx="19" cy="12" r="1.6" class="fill"/>',
+  play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" class="fill"/>',
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1.2" class="fill"/><rect x="14" y="4" width="4" height="16" rx="1.2" class="fill"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="3" class="fill"/>',
+  next: '<path d="M3 5.5v13a.8.8 0 0 0 1.2.7l10-6.5a.8.8 0 0 0 0-1.4l-10-6.5A.8.8 0 0 0 3 5.5z" class="fill"/><rect x="17" y="5" width="3" height="14" rx="1" class="fill"/>',
+  prev: '<path d="M21 5.5v13a.8.8 0 0 1-1.2.7l-10-6.5a.8.8 0 0 1 0-1.4l10-6.5A.8.8 0 0 1 21 5.5z" class="fill"/><rect x="4" y="5" width="3" height="14" rx="1" class="fill"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  share: '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  sparkle: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 11l5.6-1.9z"/><path d="M19 3v3M17.5 4.5h3"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  updown: '<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>',
+  speakerLow: '<path d="M11 5 6 9H3v6h3l5 4z" class="fill"/>',
+  speakerHigh: '<path d="M11 5 6 9H3v6h3l5 4z" class="fill"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  hand: '<path d="M18 11V6.5a1.5 1.5 0 0 0-3 0V11"/><path d="M15 10V4.5a1.5 1.5 0 0 0-3 0V10"/><path d="M12 10V5.5a1.5 1.5 0 0 0-3 0V14"/><path d="M18 8.5a1.5 1.5 0 0 1 3 0V14a8 8 0 0 1-8 8h-1.5a7 7 0 0 1-5.3-2.4L3.4 16a1.6 1.6 0 0 1 2.3-2.2L9 16"/>',
+  info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.2" class="fill"/>',
+  download: '<path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  upload: '<path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+  disk: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  loop: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+
+  // Pad-Symbole
+  wave: '<path d="M3 10v4M7 7v10M11 3.5v17M15 8v8M19 6v12M23 10.5v3" transform="translate(-1 0)"/>',
+  mic: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/>',
+  horn: '<path d="M3 9.5v5a1 1 0 0 0 1 1h2.5L16 20V4L6.5 8.5H4a1 1 0 0 0-1 1z"/><path d="M7 15.5 8.5 21h2.7l-1-4.4"/><path d="M19.5 9v6"/>',
+  clap: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 11l5.6-1.9z"/><path d="M19 3v3M17.5 4.5h3M5 17v3M3.5 18.5h3"/>',
+  siren: '<path d="M6.5 18v-5.5a5.5 5.5 0 0 1 11 0V18"/><path d="M4 21h16M4.5 18h15"/><path d="M12 2v2M4.6 5.1l1.4 1.4M19.4 5.1 18 6.5M10 12.5a2 2 0 0 1 2-2"/>',
+  laser: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" class="fill"/>',
+  drop: '<path d="M12 3v13"/><path d="m6.5 11 5.5 5.5 5.5-5.5"/><path d="M4.5 21h15"/>',
+  bolt: '<path d="M13.5 2 4 14h7.5L10.5 22 20 10h-7.5z"/>',
+  star: '<path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.7l-5.8 3 1.1-6.5-4.7-4.6 6.5-.9z"/>',
+  flame: '<path d="M12 22c4.2 0 7-2.8 7-6.6 0-3.6-2.6-5.7-4.2-8.4-.7 1.9-1.8 3-2.9 3.2.2-3.3-1.1-6.2-4-8.2.2 4-4.9 7-4.9 13.2C3 19.3 7.3 22 12 22z"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
+  crown: '<path d="m3 7.5 4.5 4L12 4l4.5 7.5 4.5-4L19 19H5z"/><path d="M5 22h14"/>',
+  note: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  smile: '<circle cx="12" cy="12" r="9.5"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><circle cx="9" cy="9.5" r="1.2" class="fill"/><circle cx="15" cy="9.5" r="1.2" class="fill"/>',
+  radio: '<circle cx="12" cy="12" r="2.2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
+  party: '<path d="M4 20 8.5 7.5l8 8z"/><path d="M14 4.5c.6 1.6 0 3-1.5 3.5M19.5 10c-1.6-.6-3 0-3.5 1.5M15.5 2.5v.01M21.5 8.5v.01M19 4.5v.01"/>',
+  speaker: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><circle cx="12" cy="14.5" r="3.5"/><circle cx="12" cy="7" r="1.2" class="fill"/>',
+};
+
+export const PAD_ICONS = ['wave', 'mic', 'horn', 'clap', 'siren', 'laser', 'drop', 'bolt', 'star', 'flame', 'heart', 'crown', 'note', 'bell', 'smile', 'radio', 'party', 'speaker'];
