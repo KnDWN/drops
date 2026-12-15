@@ -62,6 +62,27 @@ test('normGain hebt leise Clips an und begrenzt am Spitzenpegel', () => {
   assert.equal(normGain(-20, 0.5, null), 1);
 });
 
+test('normGain arbeitet wie Spotify: Spitzen bleiben unter −1 dBFS, nie leiser als nötig', () => {
+  // Leiser machen geht immer, auch bei hoher Spitze
+  assert.ok(Math.abs(normGain(-9, 1, -14) - 10 ** (-5 / 20)) < 1e-9);
+  // Anheben stoppt bei −1 dBFS Spitze
+  const g = normGain(-20, 0.5, -14);
+  assert.ok(Math.abs(g * 0.5 - 10 ** (-1 / 20)) < 1e-9, `Spitze ${g * 0.5}`);
+  // Spitze schon über −1 dBFS: bleibt wie er ist, wird nicht leiser gemacht
+  assert.equal(normGain(-20, 0.95, -14), 1);
+});
+
+test('weiche Obergrenze: unten unverändert, nie über 0,99', async () => {
+  const { softClipCurve } = await import('../js/audio.js');
+  const c = softClipCurve(4097);
+  const at = (r) => c[Math.round(((r / 2 + 1) / 2) * (c.length - 1))];
+  assert.ok(Math.abs(at(0.5) - 0.5) < 1e-3, `0,5 → ${at(0.5)}`);
+  assert.ok(Math.abs(at(-0.7) + 0.7) < 1e-3);
+  assert.ok(at(1.0) > 0.9 && at(1.0) < 0.99, `1,0 → ${at(1.0)}`);
+  assert.ok(Math.max(...c) <= 0.99 && Math.min(...c) >= -0.99);
+  for (let i = 1; i < c.length; i++) assert.ok(c[i] >= c[i - 1], 'monoton');
+});
+
 test('autoTrim schneidet Stille ab und lässt etwas Luft', () => {
   const x = new Float32Array(sr * 3);
   x.set(sine(440, 0.5, 1), sr); // Signal von 1 s bis 2 s
