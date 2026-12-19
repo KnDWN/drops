@@ -1,6 +1,18 @@
 # Drops
 
-Ein Soundboard im iPhone-Stil. Es spielt eigene Sounds und Sprachaufnahmen ab, während Spotify über die Box weiterläuft. Was die App kann und warum sie so gebaut ist, steht in [KONZEPT.md](KONZEPT.md).
+Ein Soundboard im iPhone-Stil. Es spielt eigene Sounds und Sprachaufnahmen ab, während Spotify über die Box weiterläuft.
+
+## Was Drops kann
+
+- **Pads:** Kacheln antippen, und der Sound kommt über die Musik. Modi: Einmal, Halten, Schleife.
+- **Aufnehmen:** Stimme aufnehmen. Stille am Anfang und Ende wird abgeschnitten.
+- **Effekte:** Hall, Echo und Stimmen (Radio, Telefon, Megafon, Roboter, tief, hoch). Voreinstellungen wie Stadion oder Monster lassen sich antippen und sofort anhören. Das Original bleibt erhalten.
+- **Kopien:** Gedrückt halten und „Duplizieren“ wählen, oder im Editor „Als neuen Sound sichern“. So hast du dieselbe Aufnahme mit und ohne Hall.
+- **Gleich laut wie der Song:** Jeder Sound wird nach ITU-R BS.1770 gemessen und auf Spotifys Lautheit gebracht. Ein Begrenzer verhindert Übersteuern.
+- **Musik bei Sounds:** Mit verbundenem Spotify läuft die Musik weiter, wird 20, 50 oder 80 % leiser oder pausiert. Das lässt sich auch für jeden Sound einzeln festlegen.
+- **Backup:** Alle Sounds als eine Datei sichern und wieder laden.
+
+Kein Login, kein Server, keine Kosten. Die Sounds bleiben auf dem iPhone.
 
 ## Kostenlos online stellen (GitHub Pages)
 
@@ -38,10 +50,10 @@ Danach startet Drops vom Home-Bildschirm wie eine App, mit eigenem Symbol und oh
 
 ## Spotify verbinden (optional)
 
-Damit siehst du den laufenden Titel und kannst die Musik für Durchsagen automatisch pausieren lassen. Die Schritte stehen in der App unter **Einstellungen › Spotify › Anleitung**.
+Damit siehst du den laufenden Titel, und Drops kann die Musik während eines Sounds leiser stellen oder pausieren. Die Schritte stehen in der App unter **Einstellungen › Spotify verbinden**.
 
 - Seit Februar 2026 verlangt Spotify für Entwickler-Apps ein Premium-Konto, und höchstens fünf Personen dürfen sie nutzen.
-- Die Lautstärke von Spotify auf dem iPhone lässt sich von außen nicht regeln. Deshalb pausiert Drops die Musik bei Durchsagen, statt sie leiser zu machen.
+- **Leiser** geht nur, wenn das Gerät, auf dem Spotify spielt, eine Lautstärke von außen erlaubt, etwa ein Computer oder ein Spotify-Connect-Lautsprecher. Ein iPhone erlaubt das in der Regel nicht. Unter **Einstellungen › Musik bei Sounds** zeigt Drops an, ob es auf dem aktuellen Gerät klappt. **Pausieren** geht immer.
 - Die Redirect-URI ist genau die Adresse der App, also `https://DEIN-NAME.github.io/drops/`.
 
 ## Aktualisieren
@@ -72,6 +84,7 @@ node --test tests/dsp.test.mjs
 | `js/audio.js` | Abspielen über Web Audio im iOS-Modus „ambient“, Begrenzer und weiche Obergrenze |
 | `sounds/` | 9 Party-Sounds als echte Aufnahmen (CC0 von Freesound, Quellen in `sounds/QUELLEN.md`) |
 | `js/dsp.js` | Lautheitsmessung, Kürzen, Wellenform, Formate (ohne DOM, getestet) |
+| `js/fx.js` | Effekte: Hall, Echo und Stimmen, vorab berechnet, das Original bleibt |
 | `js/recorder.js` | Mikrofonaufnahme |
 | `js/spotify.js` | Spotify-Anmeldung (PKCE) und Steuerung |
 | `js/store.js` | Speicher auf dem Gerät (IndexedDB) |
