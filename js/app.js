@@ -6,8 +6,9 @@ import { sounds as db, prefs, persist, persisted } from './store.js';
 import { uid, clamp, autoTrim, peaksOf, fmtSec, fmtClock, fmtBytes, today, toB64, fromB64 } from './dsp.js';
 import { $, h, icon, cssColor, toast, haptic, setHaptics, nativeSwitch, sheet, actionSheet, menu, popup, toggle, slider, segmented, group, row } from './ui.js';
 import { PAD_ICONS } from './icons.js';
+import { PRESETS, VOICES, presetOf, cleanFx, hasFx } from './fx.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 // iOS-Systemfarben, für weiße Schrift leicht abgedunkelt wo nötig
 const COLORS = ['#FF3B30', '#FF9500', '#F2B600', '#34C759', '#00C7BE', '#30B0C7', '#32ADE6', '#007AFF', '#5856D6', '#AF52DE', '#FF2D55', '#8E8E93'];
@@ -36,6 +37,9 @@ const MODE_HELP = {
 };
 // Spotifys Stufen beim „Lautstärkepegel“ (LUFS), damit Sounds genauso laut sind wie die Musik
 const TARGETS = [['-11', 'Laut'], ['-14', 'Normal'], ['-19', 'Leise'], ['off', 'Aus']];
+// Was Spotify macht, solange ein Sound läuft: Anteil leiser, 1 = pausieren
+const DUCKS = [['0', 'Normal weiter'], ['0.2', '20 % leiser'], ['0.5', '50 % leiser'], ['0.8', '80 % leiser'], ['1', 'Pausieren']];
+const duckName = (v) => (DUCKS.find(([k]) => Number(k) === Number(v)) || DUCKS[0])[1];
 
 // ---------- Umgebung ----------
 
@@ -46,7 +50,7 @@ try { FRAMED = window.top !== window.self; } catch { FRAMED = true; }
 
 // ---------- Zustand ----------
 
-const set = { target: -14, vol: 1, poly: true, instant: false, silent: false, haptics: true, accessory: true, onboarded: false, ...prefs.get('settings', {}) };
+const set = { target: -14, vol: 1, poly: true, instant: false, silent: false, haptics: true, accessory: true, onboarded: false, duck: 0, ...prefs.get('settings', {}) };
 const saveSet = () => prefs.set('settings', set);
 
 const eng = new Engine();
@@ -63,6 +67,8 @@ function applySettings() {
 }
 
 const byId = (id) => S.list.find((s) => s.id === id);
+// Eigene Wahl des Sounds, sonst die Einstellung. „Spotify pausieren“ aus Version 1.1 zählt als Pausieren.
+const duckOf = (s) => (!s ? 0 : s.duck != null ? s.duck : s.talkover ? 1 : set.duck || 0);
 const tileOf = (id) => $('#grid').querySelector(`.tile[data-id="${CSS.escape(id)}"]`);
 
 function mk(o) {
@@ -78,6 +84,8 @@ async function ensureBuf(s) {
     Object.assign(s, Engine.analyze(b));
     if (byId(s.id)) db.put(s).catch(() => {});
   }
+  // Effekt gleich vorrechnen, damit der erste Tipp ohne Verzögerung klingt
+  if (hasFx(s.fx)) await eng.prepared(s).catch(() => {});
   return b;
 }
 
@@ -145,11 +153,13 @@ function tileEl(s, preview = false) {
     h('span', { class: 'nm', text: s.name || 'Sound' }),
   );
   if (s.mode !== 'once') t.append(h('span', { class: 'badge' }, icon(s.mode === 'loop' ? 'loop' : 'hand', 13), s.mode === 'loop' ? 'Schleife' : 'Halten'));
+  const fxName = fxLabel(s.fx);
+  if (fxName) t.append(h('span', { class: 'fxb', text: fxName }));
   if (preview) { t.setAttribute('aria-hidden', 'true'); return t; }
   t.dataset.id = s.id;
   t.setAttribute('role', 'button');
   t.tabIndex = 0;
-  t.setAttribute('aria-label', s.name + (s.mode === 'once' ? '' : ', ' + (s.mode === 'loop' ? 'Schleife' : 'Halten')));
+  t.setAttribute('aria-label', s.name + (s.mode === 'once' ? '' : ', ' + (s.mode === 'loop' ? 'Schleife' : 'Halten')) + (fxName ? ', Effekt ' + fxName : ''));
   t.append(
     h('button', { class: 'more', type: 'button', 'aria-label': 'Bearbeiten: ' + s.name }, icon('more', 18)),
     h('button', { class: 'del', type: 'button', 'aria-label': s.name + ' löschen' }, h('span')),
@@ -157,6 +167,15 @@ function tileEl(s, preview = false) {
   );
   if (eng.playing(s.id)) t.classList.add('on');
   return t;
+}
+
+/** Kurzer Name für den Effekt eines Sounds, z. B. „Stadion“ oder „Hall“. */
+function fxLabel(fx) {
+  if (!hasFx(fx)) return '';
+  const p = presetOf(fx);
+  if (p) return PRESETS.find((x) => x.id === p).name;
+  if (fx.voice && fx.voice !== 'normal') return VOICES.find(([v]) => v === fx.voice)[1];
+  return fx.hall > 0 && fx.echo > 0 ? 'Hall + Echo' : fx.hall > 0 ? 'Hall' : 'Echo';
 }
 
 function renderPads() {
@@ -307,7 +326,8 @@ async function trigger(s, el) {
   if (el) { el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 180); }
   if (s.mode === 'loop' && eng.playing(s.id)) { eng.stop(s.id, s.fade ? 0.25 : 0.05); return; }
   try { await ensureBuf(s); } catch { toast('„' + s.name + '“ lässt sich nicht abspielen.'); return; }
-  if (s.talkover && sp.connected) sp.talkover(true);
+  const dk = duckOf(s);
+  if (dk > 0 && sp.connected) sp.duck(dk);
   await eng.play(s);
 }
 
@@ -338,9 +358,10 @@ eng.on((id, on) => {
   if (el) { el.classList.toggle('on', on); if (!on) el.style.removeProperty('--p'); }
   updateStopAll();
   if (on) progressLoop();
-  else if (sp.pausedByUs) {
+  else if (sp.ducking) {
+    // Musik erst zurückholen, wenn kein Sound mehr läuft, der sie leiser haben will
     setTimeout(() => {
-      if (![...eng.voices.keys()].some((k) => byId(k)?.talkover)) sp.talkover(false);
+      if (![...eng.voices.keys()].some((k) => duckOf(byId(k)) > 0)) sp.unduck();
     }, 300);
   }
 });
@@ -381,14 +402,34 @@ async function confirmDelete(s) {
   return true;
 }
 
-async function duplicate(s) {
-  const i = S.list.indexOf(s);
-  const c = { ...s, id: uid(), name: (s.name + ' Kopie').slice(0, 40), created: Date.now() };
+/** Kopie eines Sounds (eigene id, eigener Effekt), noch nicht gespeichert. */
+function cloneOf(s, name) {
+  const c = { ...s, id: uid(), name: (name || s.name + ' Kopie').slice(0, 40), created: Date.now(), fx: s.fx ? { ...s.fx } : undefined };
   for (const k of Object.keys(c)) if (k[0] === '_') delete c[k];
-  S.list.splice(i + 1, 0, c);
-  try { await db.put(c); } catch { S.list.splice(i + 1, 1); toast('Kein Platz mehr auf dem Gerät.'); return; }
+  const b = eng.buf.get(s.id);
+  if (b) eng.buf.set(c.id, b); // Audiodaten sind dieselben, nicht nochmal dekodieren
+  const r = eng.fx.get(s.id);
+  if (r) eng.fx.set(c.id, r);  // vorgerechneter Effekt gilt weiter, solange Effekt und Zuschnitt gleich sind
+  return c;
+}
+
+/** Legt die Kopie direkt hinter dem Original ab und zeigt sie kurz an. */
+async function insertCopy(c, after) {
+  const i = S.list.indexOf(after);
+  const at = i < 0 ? S.list.length : i + 1;
+  S.list.splice(at, 0, c);
+  try { await db.put(c); } catch { S.list.splice(at, 1); toast('Kein Platz mehr auf dem Gerät.'); return false; }
   await saveOrder();
   renderPads();
+  const el = tileOf(c.id);
+  if (el) { el.classList.add('born'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  return true;
+}
+
+// Duplizieren öffnet die Kopie gleich zum Bearbeiten: meist will man ja etwas daran ändern.
+// Sichern legt sie hinter das Original, Abbrechen verwirft sie.
+function duplicate(s) {
+  openEditor(cloneOf(s), { isNew: true, after: s, title: 'Kopie' });
 }
 
 function extFor(mime = '') {
@@ -565,11 +606,11 @@ function trimmer(d, buf, onchange) {
   };
 }
 
-async function openEditor(orig, { isNew = false } = {}) {
+async function openEditor(orig, { isNew = false, after = null, title = '' } = {}) {
   eng.stopAll(0.05);
   let buf = null;
   try { buf = await ensureBuf(orig); } catch {}
-  const d = { ...orig };
+  const d = { ...orig, fx: { hall: 0, echo: 0, voice: 'normal', ...(orig.fx || {}) } };
 
   const prev = h('div', { class: 'ed-prev' });
   const paint = () => prev.replaceChildren(tileEl({ ...d, name: d.name.trim() || 'Sound' }, true));
@@ -588,17 +629,29 @@ async function openEditor(orig, { isNew = false } = {}) {
     playBtn.replaceChildren(icon(on ? 'stop' : 'play', 18));
     playBtn.setAttribute('aria-label', on ? 'Stoppen' : 'Vorhören');
   };
-  playBtn.addEventListener('click', async () => {
+  const preview = async () => {
+    try { await eng.play({ ...d, mode: d.mode === 'loop' ? 'loop' : 'once' }); } catch { toast('Abspielen nicht möglich.'); }
+  };
+  playBtn.addEventListener('click', () => {
     eng.unlock();
     if (eng.playing(d.id)) { eng.stop(d.id, 0.05); return; }
-    try { await eng.play({ ...d, mode: d.mode === 'loop' ? 'loop' : 'once' }); } catch { toast('Abspielen nicht möglich.'); }
+    preview();
   });
+  // Läuft das Vorhören, klingt eine Änderung am Effekt kurz danach gleich mit
+  let rt = 0;
+  const replay = () => {
+    if (!eng.playing(d.id)) return;
+    clearTimeout(rt);
+    rt = setTimeout(preview, 300);
+  };
   const listener = (id, on) => { if (id === d.id) { setPlayIcon(on); if (!on) trim?.head(null); } };
   eng.on(listener);
   S.onFrame = () => {
-    if (!trim || !eng.playing(d.id) || !buf) return;
+    if (!trim || !buf) return;
+    const pos = eng.position(d.id);
+    if (pos == null) return;
     const a = d.a || 0, b = d.b || buf.duration;
-    trim.head(a + eng.progress(d.id) * (b - a));
+    trim.head(a + pos <= b ? a + pos : null); // im Nachhall steht der Kopf nicht mehr auf der Wellenform
   };
 
   // Name
@@ -642,17 +695,68 @@ async function openEditor(orig, { isNew = false } = {}) {
     ? '100 % ist die Originallautstärke der Datei. Den automatischen Abgleich schaltest du in den Einstellungen ein.'
     : 'Drops passt den Sound automatisch an deine Musik an: 100 % ist genauso laut wie der Song. Mehr geht, ein Begrenzer verhindert Übersteuern.';
 
-  // Spotify
-  const tv = toggle(d.talkover, (v) => { d.talkover = v; }, 'Spotify pausieren');
-  const tvFoot = sp.connected
-    ? 'Für Durchsagen: Spotify pausiert, solange der Sound läuft, und spielt danach weiter.'
-    : 'Verbinde dazu Spotify in den Einstellungen. Ohne Verbindung läuft die Musik einfach weiter.';
+  // Effekte: Voreinstellungen zum Antippen, darunter fein einstellen
+  const hallVal = h('span', { class: 'dt', text: Math.round(d.fx.hall * 100) + ' %' });
+  const echoVal = h('span', { class: 'dt', text: Math.round(d.fx.echo * 100) + ' %' });
+  const fxChange = () => {
+    const p = presetOf(d.fx);
+    chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.p === p)));
+    paint();
+    replay();
+  };
+  const hallSl = slider({ min: 0, max: 100, value: Math.round(d.fx.hall * 100), label: 'Hall', oninput: (v) => { d.fx.hall = v / 100; hallVal.textContent = v + ' %'; fxChange(); } });
+  const echoSl = slider({ min: 0, max: 100, value: Math.round(d.fx.echo * 100), label: 'Echo', oninput: (v) => { d.fx.echo = v / 100; echoVal.textContent = v + ' %'; fxChange(); } });
+  const voiceSlot = h('span', { class: 'slot' });
+  const drawVoice = () => voiceSlot.replaceChildren(popup(VOICES, d.fx.voice, (v) => { d.fx.voice = v; fxChange(); }, 'Stimme'));
+  drawVoice();
+  const setSl = (el, out, v) => { el.value = String(Math.round(v * 100)); el.style.setProperty('--p', Math.round(v * 100) + '%'); out.textContent = Math.round(v * 100) + ' %'; };
+  const chips = PRESETS.map((p) => h('button', {
+    class: 'chip', type: 'button', 'data-p': p.id, 'aria-pressed': String(presetOf(d.fx) === p.id), text: p.name,
+    onclick: () => {
+      d.fx = { ...p.fx };
+      setSl(hallSl, hallVal, d.fx.hall);
+      setSl(echoSl, echoVal, d.fx.echo);
+      drawVoice();
+      haptic();
+      fxChange();
+      if (!eng.playing(d.id) && buf) { eng.unlock(); preview(); } // gleich hören, wie es klingt
+    },
+  }));
+  const fxGroup = group('Effekte', [
+    h('div', { class: 'pad-in chips-in' }, h('div', { class: 'chips', role: 'group', 'aria-label': 'Voreinstellungen' }, chips)),
+    h('div', { class: 'row slrow' }, h('span', { class: 'lbl', text: 'Hall' }), hallSl, hallVal),
+    h('div', { class: 'row slrow' }, h('span', { class: 'lbl', text: 'Echo' }), echoSl, echoVal),
+    row({ title: 'Stimme', right: voiceSlot }),
+  ], 'Tippe eine Voreinstellung an, dann hörst du sie sofort. Das Original bleibt erhalten, mit „Ohne“ geht es jederzeit zurück.');
+
+  // Spotify bei diesem Sound
+  const duckOpts = [['auto', 'Standard'], ...DUCKS];
+  const dk = popup(duckOpts, d.duck != null ? String(d.duck) : d.talkover ? '1' : 'auto', (v) => {
+    d.talkover = false;
+    d.duck = v === 'auto' ? undefined : Number(v);
+  }, 'Spotify bei diesem Sound');
+  const dkFoot = sp.connected
+    ? `„Standard“ ist, was in den Einstellungen steht, gerade „${duckName(set.duck)}“. Zum Beispiel leiser für Durchsagen und normal für das Air-Horn.`
+    : 'Braucht die Spotify-Verbindung in den Einstellungen. Ohne Verbindung läuft die Musik normal weiter.';
+
+  // Kopie mit den Änderungen, das Original bleibt
+  const saveAsCopy = async () => {
+    const nm = d.name.trim();
+    const c = cloneOf({ ...d, fx: cleanFx(d.fx) }, nm && nm !== orig.name ? nm : orig.name + ' Kopie');
+    eng.stop(d.id, 0.04);
+    if (!(await insertCopy(c, orig))) return;
+    persist();
+    haptic();
+    sh.close(false);
+    toast('„' + c.name + '“ angelegt');
+  };
 
   const body = h('div', { class: 'ed' },
     prev,
     buf
       ? group(null, [h('div', { class: 'trim-row' }, playBtn, h('div', { class: 'trim-col' }, trim.el, times))], 'Zieh die gelben Griffe, um Anfang und Ende abzuschneiden.')
       : group(null, [row({ title: 'Die Audiodaten lassen sich nicht lesen.' })]),
+    buf && fxGroup,
     group(null, [h('div', { class: 'row tfrow' }, name)]),
     group('Farbe', [h('div', { class: 'pad-in' }, colors)]),
     group('Symbol', [h('div', { class: 'pad-in' }, glyphs)]),
@@ -662,7 +766,10 @@ async function openEditor(orig, { isNew = false } = {}) {
       h('div', { class: 'row slrow' }, icon('speakerLow', 18, 'dim'), vol, icon('speakerHigh', 18, 'dim')),
       row({ title: 'Weich ein- und ausblenden', right: toggle(d.fade, (v) => { d.fade = v; }, 'Weich ein- und ausblenden') }),
     ], volFoot),
-    group('Spotify', [row({ title: 'Musik pausieren, solange der Sound läuft', right: tv })], tvFoot),
+    group('Spotify', [row({ title: 'Musik dabei', right: dk })], dkFoot),
+    !isNew && group(null, [
+      h('button', { class: 'row tintx', type: 'button', onclick: saveAsCopy }, icon('copy', 20), h('span', { text: 'Als neuen Sound sichern' })),
+    ], 'Legt eine Kopie mit deinen Änderungen an, zum Beispiel mit Hall. Das Original bleibt, wie es war.'),
     !isNew && group(null, [h('button', {
       class: 'row dest', type: 'button', text: 'Sound löschen',
       onclick: async () => { if (await confirmDelete(orig)) sh.close(false); },
@@ -670,13 +777,17 @@ async function openEditor(orig, { isNew = false } = {}) {
   );
 
   const sh = sheet({
-    title: isNew ? 'Neuer Sound' : 'Sound bearbeiten',
+    title: title || (isNew ? 'Neuer Sound' : 'Sound bearbeiten'),
     body,
     doneLabel: 'Sichern',
     onDone: async () => {
       d.name = d.name.trim() || 'Sound';
+      d.fx = cleanFx(d.fx);
       eng.stop(d.id, 0.04);
-      if (isNew) {
+      clearTimeout(rt);
+      if (isNew && after) {
+        if (!(await insertCopy(d, after))) return false;
+      } else if (isNew) {
         d.order = S.list.length;
         try { await db.put(d); } catch { toast('Speichern fehlgeschlagen. Ist der Speicher voll?'); return false; }
         S.list.push(d);
@@ -686,12 +797,15 @@ async function openEditor(orig, { isNew = false } = {}) {
         try { await db.put(orig); } catch { Object.assign(orig, before); toast('Speichern fehlgeschlagen.'); return false; }
       }
       persist();
-      renderPads();
-      if (isNew) switchTab('pads');
+      if (!(isNew && after)) renderPads(); // insertCopy hat schon gezeichnet und die Kopie markiert
+      if (isNew && !after) switchTab('pads');
       haptic();
+      const saved = isNew ? d : orig;
+      if (hasFx(saved.fx)) eng.prepared(saved).catch(() => {});
       return true;
     },
     onClose: (saved) => {
+      clearTimeout(rt);
       eng.stop(d.id, 0.04);
       eng.off(listener);
       S.onFrame = null;
@@ -863,12 +977,27 @@ function spotifyRows() {
       row({ icon: 'note', color: '#34C759', title: 'Verbunden', detail: sp.user || '' }),
       row({ icon: 'phone', color: '#007AFF', title: 'Leiste über den Tabs', right: toggle(set.accessory, (v) => { set.accessory = v; saveSet(); renderAcc(); }, 'Spotify-Leiste anzeigen') }),
       h('button', { class: 'row dest', type: 'button', text: 'Verbindung trennen', onclick: () => { sp.logout(); renderSettings(); renderAcc(); } }),
-    ], 'Drops zeigt den laufenden Titel und kann die Musik für Durchsagen pausieren. Die Lautstärke von Spotify auf dem iPhone lässt sich von außen nicht regeln.');
+    ], 'Drops zeigt den laufenden Titel und kann die Musik während eines Sounds leiser stellen oder pausieren.');
   }
   return group('Spotify', [
     row({ icon: 'note', color: '#34C759', title: 'Spotify verbinden', detail: sp.pending ? 'Code fehlt' : 'Optional', onclick: spotifySetup, chevron: true }),
-  ], 'Zeigt den laufenden Song über den Tabs und pausiert die Musik bei Durchsagen. Für Sounds über der Musik brauchst du das nicht.');
+  ], 'Zeigt den laufenden Song über den Tabs und stellt die Musik bei Sounds leiser oder pausiert sie. Für Sounds über der Musik brauchst du das nicht.');
 }
+
+// Fußzeile unter „Musik bei Sounds“: sagt ehrlich, ob das Leiserstellen auf dem aktuellen Gerät klappt
+let duckFoot = null;
+function duckText() {
+  if (!sp.connected) return 'Dafür muss Spotify verbunden sein (unten). Ohne Verbindung läuft die Musik immer normal weiter.';
+  const dv = sp.device;
+  const lvl = set.duck || 0;
+  if (!dv) return 'Läuft gerade kein Song, sieht Drops noch kein Gerät. „Pausieren“ klappt immer, „leiser“ nur, wenn Spotifys Gerät es erlaubt.';
+  if (!dv.volume) {
+    return `Spotify spielt auf „${dv.name}“. Dort lässt Spotify die Lautstärke nicht von anderen Apps ändern, bei iPhones ist das so.`
+      + (lvl > 0 && lvl < 1 ? ' Wähle „Pausieren“ oder lass Spotify über ein anderes Gerät laufen.' : ' „Pausieren“ klappt.');
+  }
+  return `Spotify spielt auf „${dv.name}“, dort klappt das Leiserstellen. Nach dem Sound geht die Lautstärke wieder zurück.`;
+}
+function paintDuckFoot() { if (duckFoot && duckFoot.isConnected) duckFoot.textContent = duckText(); }
 
 function renderSettings() {
   const root = $('#setBody');
@@ -889,6 +1018,9 @@ function renderSettings() {
         slider({ min: 0, max: 150, value: Math.round(set.vol * 100), label: 'Lautstärke aller Sounds', oninput: (v) => { set.vol = v / 100; eng.setVolume(set.vol); saveSet(); } }),
         icon('speakerHigh', 18, 'dim')),
     ], 'Drops macht jeden Sound so laut wie deine Musik. Wähl dieselbe Stufe wie in Spotify beim „Lautstärkepegel“, meist „Normal“. Der Regler gilt für alle Sounds.'),
+    group('Musik bei Sounds', [
+      row({ icon: 'note', color: '#34C759', title: 'Spotify dabei', right: popup(DUCKS, String(set.duck || 0), (v) => { set.duck = Number(v); saveSet(); paintDuckFoot(); }, 'Spotify, solange ein Sound läuft') }),
+    ], (duckFoot = h('span', { text: duckText() }))),
     group('Abspielen', [
       row({ icon: 'copy', color: '#5856D6', title: 'Mehrere gleichzeitig', right: toggle(set.poly, (v) => { set.poly = v; eng.poly = v; saveSet(); }, 'Mehrere Sounds gleichzeitig') }),
     ], 'Aus: Ein neuer Sound stoppt den vorherigen.'),
@@ -946,6 +1078,8 @@ function sanitize(o) {
     a: Math.max(0, num(o.a, 0)), b: Math.max(0, num(o.b, 0)),
     kind: ['file', 'rec', 'builtin', 'synth'].includes(o.kind) ? o.kind : 'file',
     created: num(o.created, Date.now()),
+    fx: cleanFx(o.fx),
+    duck: Number.isFinite(o.duck) ? clamp(o.duck, 0, 1) : undefined,
   });
   if (s.kind === 'synth') {
     // Backup aus Version 1.0: synthetischen Sound gegen die echte Aufnahme tauschen
@@ -1224,7 +1358,9 @@ async function init() {
   sp.on(() => {
     renderAcc();
     if (lastConn !== sp.connected) { lastConn = sp.connected; if (S.tab === 'set') renderSettings(); }
+    else paintDuckFoot();
   });
+  sp.onNotice = (msg) => toast(msg);
   await handleCallback();
   if (sp.connected) { sp.loadUser(); sp.startPolling(); }
   if (!set.onboarded) welcome();

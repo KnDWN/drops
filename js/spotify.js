@@ -51,6 +51,11 @@ export class Spotify {
     this.listeners = new Set();
     this.timer = 0;
     this.pausedByUs = false;
+    this.wantDuck = false;
+    this.ducked = null;            // { level, orig, dev } solange wir leiser gestellt haben
+    this.blocked = new Set();      // Geräte, die das Leiserstellen abgelehnt haben
+    this.warned = false;
+    this.onNotice = null;
     this.backoff = 0;
   }
 
@@ -158,6 +163,7 @@ export class Spotify {
 
   logout() {
     this.tok = null; this.state = null; this.user = ''; this.err = null;
+    this.ducked = null; this.wantDuck = false; this.pausedByUs = false;
     prefs.del('sp.tok'); prefs.del('sp.user');
     this.stopPolling();
     this.emit();
@@ -205,18 +211,85 @@ export class Spotify {
   next() { return this.command('POST', '/next'); }
   previous() { return this.command('POST', '/previous'); }
 
-  /** Durchsage: Musik pausieren (on=true) und danach wieder starten, falls wir pausiert haben. */
-  async talkover(on) {
-    if (!this.connected) return;
-    if (on) {
-      if (this.pausedByUs || !this.state?.is_playing) return;
+  // ---------- Musik anpassen, solange ein Sound läuft ----------
+  // level: Anteil leiser (0.2 = 20 % leiser), 1 = pausieren. Die Befehle laufen nacheinander,
+  // damit „leiser“ und „wieder lauter“ nie in falscher Reihenfolge bei Spotify ankommen.
+
+  /** Ist die Musik gerade von uns leiser gestellt, pausiert oder auf dem Weg dahin? */
+  get ducking() { return this.wantDuck || !!this.ducked || this.pausedByUs; }
+
+  /** Gerät, auf dem Spotify gerade spielt, und ob es sich leiser stellen lässt. */
+  get device() {
+    const d = this.state?.device;
+    if (!d) return null;
+    return { name: d.name || 'diesem Gerät', type: d.type || '', volume: this.blocked.has(d.id) ? false : d.supports_volume !== false };
+  }
+
+  duck(level) {
+    if (!this.connected || !(level > 0)) return Promise.resolve();
+    this.wantDuck = true;
+    return this.queue(() => this.doDuck(level));
+  }
+
+  unduck() {
+    this.wantDuck = false;
+    return this.queue(() => this.doUnduck());
+  }
+
+  queue(fn) {
+    this.q = (this.q || Promise.resolve()).then(fn).catch((e) => { this.err = e; this.emit(); });
+    return this.q;
+  }
+
+  volPath(v, dev) { return `/me/player/volume?volume_percent=${Math.round(v)}` + (dev ? '&device_id=' + encodeURIComponent(dev) : ''); }
+
+  async doDuck(level) {
+    if (!this.wantDuck) return;
+    if (!this.state) await this.poll();
+    const st = this.state;
+    if (level >= 1) {
+      if (this.pausedByUs || !st?.is_playing) return;
       this.pausedByUs = true;
-      try { await this.api('/me/player/pause', { method: 'PUT' }); this.state.is_playing = false; this.emit(); }
-      catch (e) { this.pausedByUs = false; this.err = e; this.emit(); }
-    } else if (this.pausedByUs) {
-      this.pausedByUs = false;
-      try { await this.api('/me/player/play', { method: 'PUT' }); } catch (e) { this.err = e; }
-      setTimeout(() => this.poll(), 500);
+      try { await this.api('/me/player/pause', { method: 'PUT' }); st.is_playing = false; this.emit(); }
+      catch (e) { this.pausedByUs = false; throw e; }
+      return;
     }
+    if (!st?.is_playing || this.pausedByUs) return;
+    const d = st.device;
+    if (!d) return;
+    if (d.supports_volume === false || this.blocked.has(d.id)) { this.noVolume(d); return; }
+    if (this.ducked && this.ducked.level >= level) return;
+    const orig = this.ducked ? this.ducked.orig : d.volume_percent;
+    if (!Number.isFinite(orig)) return;
+    try {
+      await this.api(this.volPath(orig * (1 - level), d.id), { method: 'PUT' });
+      this.ducked = { level, orig, dev: d.id };
+    } catch (e) {
+      if (e.status === 403 && e.reason !== 'PREMIUM_REQUIRED') { this.blocked.add(d.id); this.noVolume(d); return; }
+      throw e;
+    }
+  }
+
+  async doUnduck() {
+    if (this.wantDuck) return; // inzwischen kam schon der nächste Sound
+    const dk = this.ducked;
+    this.ducked = null;
+    if (dk) {
+      await this.api(this.volPath(dk.orig, dk.dev), { method: 'PUT' }).catch((e) => { this.err = e; });
+      if (this.state?.device) this.state.device.volume_percent = dk.orig;
+    }
+    if (this.pausedByUs) {
+      this.pausedByUs = false;
+      await this.api('/me/player/play', { method: 'PUT' }).catch((e) => { this.err = e; });
+    }
+    setTimeout(() => this.poll(), 500);
+  }
+
+  /** Spotify erlaubt auf diesem Gerät keine Lautstärke von außen (bei iPhones üblich). */
+  noVolume(d) {
+    this.emit();
+    if (this.warned) return;
+    this.warned = true;
+    this.onNotice?.(`Spotify lässt die Lautstärke auf „${d.name || 'diesem Gerät'}“ nicht von anderen Apps ändern. „Pausieren“ geht immer.`);
   }
 }

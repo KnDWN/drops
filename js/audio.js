@@ -1,10 +1,12 @@
 // Audio-Engine: Web Audio im iOS-Modus "ambient", damit Spotify weiterläuft.
 import { loudness, peak, normGain, clamp } from './dsp.js';
+import { hasFx, fxKey, renderFx, rateOf } from './fx.js';
 
 export class Engine {
   constructor() {
     this.ctx = null;
-    this.buf = new Map();     // id -> AudioBuffer
+    this.buf = new Map();     // id -> AudioBuffer (Original)
+    this.fx = new Map();      // id -> { key, buf, lufs, peak } (mit Effekt vorgerechnet)
     this.voices = new Map();  // id -> laufende Stimme
     this.listeners = new Set();
     this.target = -14;        // LUFS oder null (kein Abgleich)
@@ -74,7 +76,7 @@ export class Engine {
     return b;
   }
 
-  forget(id) { this.buf.delete(id); }
+  forget(id) { this.buf.delete(id); this.fx.delete(id); }
 
   static analyze(b) {
     const ch = [];
@@ -82,18 +84,38 @@ export class Engine {
     return { lufs: loudness(ch, b.sampleRate), peak: peak(ch), dur: b.duration };
   }
 
-  gainOf(s) {
+  /**
+   * Was genau gespielt wird: das Original mit Zuschnitt oder, mit Effekt,
+   * der vorgerechnete Puffer (schon zugeschnitten, mit Nachhall). Wird zwischengespeichert.
+   */
+  async prepared(s) {
+    const b = await this.buffer(s);
+    if (!hasFx(s.fx)) return { buf: b, a: s.a || 0, e: s.b || 0, lufs: s.lufs, peak: s.peak };
+    const key = fxKey(s);
+    let r = this.fx.get(s.id);
+    if (!r || r.key !== key) {
+      const c = this.ensure();
+      const out = await renderFx(b, s.a || 0, s.b || 0, s.fx, (n, len, sr) => c.createBuffer(n, len, sr));
+      const an = Engine.analyze(out);
+      r = { key, buf: out, lufs: an.lufs, peak: an.peak };
+      this.fx.set(s.id, r);
+    }
+    return { buf: r.buf, a: 0, e: 0, lufs: r.lufs, peak: r.peak };
+  }
+
+  gainOf(s, lufs = s.lufs, pk = s.peak) {
     const v = s.vol ?? 1;
-    if (this.target == null || s.lufs == null) return v;
+    if (this.target == null || lufs == null || !Number.isFinite(lufs)) return v;
     // Wie Spotify: anheben nur so weit, dass die Spitzen unter −1 dBFS bleiben
-    return normGain(s.lufs, s.peak, this.target) * v;
+    return normGain(lufs, pk, this.target) * v;
   }
 
   /** Startet einen Sound. Ein laufender Sound mit derselben id beginnt von vorn. */
   async play(s) {
     const c = this.ensure();
     if (c.state !== 'running') c.resume().catch(() => {});
-    const b = await this.buffer(s);
+    const p = await this.prepared(s);
+    const b = p.buf;
     this.stop(s.id, 0.02);
     if (!this.poly) for (const id of [...this.voices.keys()]) this.stop(id, 0.08);
 
@@ -103,11 +125,11 @@ export class Engine {
     src.connect(g);
     g.connect(this.out);
 
-    const a = clamp(s.a || 0, 0, Math.max(0, b.duration - 0.01));
-    const e = s.b ? clamp(s.b, a + 0.01, b.duration) : b.duration;
+    const a = clamp(p.a, 0, Math.max(0, b.duration - 0.01));
+    const e = p.e ? clamp(p.e, a + 0.01, b.duration) : b.duration;
     const len = e - a;
     const t = c.currentTime + 0.005;
-    const gain = this.gainOf(s);
+    const gain = this.gainOf(s, p.lufs, p.peak);
     const fin = s.fade ? 0.05 : 0.004;
 
     g.gain.setValueAtTime(0, t);
@@ -123,7 +145,7 @@ export class Engine {
       g.gain.linearRampToValueAtTime(0, t + len);
     }
 
-    const v = { src, g, t, len, loop, id: s.id };
+    const v = { src, g, t, len, loop, id: s.id, rate: hasFx(s.fx) ? rateOf(s.fx) : 1 };
     this.voices.set(s.id, v);
     src.onended = () => {
       if (this.voices.get(s.id) === v) { this.voices.delete(s.id); this.emit(s.id, false); }
@@ -156,6 +178,15 @@ export class Engine {
     if (!v || !this.ctx) return 0;
     const p = Math.max(0, (this.ctx.currentTime - v.t) / v.len);
     return v.loop ? p % 1 : Math.min(1, p);
+  }
+
+  /** Stelle im Original (Sekunden ab Anfang des Zuschnitts), für den Abspielkopf im Editor. */
+  position(id) {
+    const v = this.voices.get(id);
+    if (!v || !this.ctx) return null;
+    let t = Math.max(0, this.ctx.currentTime - v.t);
+    if (v.loop) t %= v.len;
+    return t * v.rate;
   }
 
   on(fn) { this.listeners.add(fn); }
