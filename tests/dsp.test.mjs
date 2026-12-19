@@ -115,3 +115,31 @@ test('Base64 hin und zurück ist verlustfrei', () => {
   const back = new Uint8Array(fromB64(toB64(u.buffer)));
   assert.deepEqual(back, u);
 });
+
+// ---------- Effekte (fx.js): Bereinigen, Voreinstellungen, Zwischenspeicher-Schlüssel ----------
+import { cleanFx, hasFx, presetOf, fxKey, rateOf, PRESETS } from '../js/fx.js';
+
+test('cleanFx: ohne Effekt kommt nichts zurück, Werte werden begrenzt', () => {
+  assert.equal(cleanFx(undefined), undefined);
+  assert.equal(cleanFx({ hall: 0, echo: 0, voice: 'normal' }), undefined);
+  assert.deepEqual(cleanFx({ hall: 3, echo: -1, voice: 'gibtsnicht' }), { hall: 1, echo: 0, voice: 'normal' });
+  assert.deepEqual(cleanFx({ hall: 0, echo: 0, voice: 'roboter' }), { hall: 0, echo: 0, voice: 'roboter' });
+  assert.equal(cleanFx({ hall: NaN, echo: 'x', voice: 'radio' }).hall, 0);
+});
+
+test('Voreinstellungen werden wiedererkannt, jede hat einen eigenen Klang', () => {
+  for (const p of PRESETS) assert.equal(presetOf(p.fx), p.id);
+  assert.equal(presetOf(undefined), 'none');
+  assert.equal(presetOf({ hall: 0.33, echo: 0, voice: 'normal' }), null);
+  assert.equal(new Set(PRESETS.map((p) => JSON.stringify(p.fx))).size, PRESETS.length);
+  assert.equal(PRESETS.filter((p) => !hasFx(p.fx)).length, 1); // nur „Ohne“ ist ohne Effekt
+});
+
+test('fxKey ändert sich mit Effekt und Zuschnitt, rateOf nur bei hoch/tief', () => {
+  const s = { a: 0.2, b: 3, fx: { hall: 0.5, echo: 0, voice: 'normal' } };
+  assert.equal(fxKey(s), fxKey({ ...s }));
+  assert.notEqual(fxKey(s), fxKey({ ...s, a: 0.3 }));
+  assert.notEqual(fxKey(s), fxKey({ ...s, fx: { ...s.fx, hall: 0.6 } }));
+  assert.equal(rateOf(s.fx), 1);
+  assert.ok(rateOf({ voice: 'hoch' }) > 1 && rateOf({ voice: 'tief' }) < 1);
+});
